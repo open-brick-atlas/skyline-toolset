@@ -1,15 +1,16 @@
 """Kommandozeile für python3 -m skyline."""
 
 import argparse
-from collections import Counter
 import csv
 import json
-from pathlib import Path
 import sys
+from collections import Counter
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .bestand import abgleich, bedarf, bestell_csv, bestellungen, importiere, lesen, summen
+from . import stabilitaet
 from .bericht import kurzbericht
+from .bestand import abgleich, bedarf, bestell_csv, bestellungen, importiere, lesen, summen
 from .entwurf import entwerfe, ldraw
 from .pruefung import pruefe_ldraw
 from .verbund import analysiere
@@ -31,12 +32,22 @@ def argumente():
     verbund.add_argument("--json", type=Path, help="alle Varianten mit Koordinaten speichern")
     verbund.add_argument("--ohne", action="append", default=[], help="Element als Ersatz ausschließen (wiederholbar)")
     verbund.add_argument("--streng", action="store_true", help="bei Vorschlägen im selben Schritt fehlschlagen")
+    suche = befehle.add_parser("sockel", help="Anordnung der ersten beiden Plattenlagen optimieren")
+    suche.add_argument("--laeufe", type=Path, help="optionale Suchparameter als JSON")
+    suche.add_argument("--json", type=Path, required=True, help="Vorschlag für die beiden Lagen")
+    halt = befehle.add_parser("stabilitaet", help="Plattenlagen auf Fugen und kritische Kontakte prüfen")
+    halt.add_argument("--bis", type=int, default=2, help="bis einschließlich dieser Plattenlage")
+    halt.add_argument("--json", type=Path, help="Befund inklusive Koordinaten speichern")
+    halt.add_argument("--zusammenhaengend", action="store_true", help="eine einzige Baugruppe verlangen")
+    halt.add_argument("--max-fugen", type=int, help="erlaubte Summe deckungsgleicher Fugenabschnitte")
+    halt.add_argument("--max-engstellen", type=int, help="erlaubte Zahl kritischer Einzelkontakte")
+    halt.add_argument("--biegung", action="store_true", help="Sockelnachgiebigkeit im optionalen Federmodell berechnen")
     entwurf = befehle.add_parser("entwurf", help="Farbraster in Plan, LDraw und Bestellliste umsetzen")
     entwurf.add_argument("raster", type=Path)
     entwurf.add_argument("--ziel", type=Path, default=Path("ausgabe/entwurf"))
-    for befehl in (pruefen, vergleichen, export, verbund):
+    for befehl in (pruefen, vergleichen, export, verbund, halt, suche):
         befehl.add_argument("--plan", type=Path, required=True)
-    for befehl in (verbund, entwurf):
+    for befehl in (verbund, entwurf, suche):
         befehl.add_argument("--katalog", type=Path, required=befehl is entwurf,
                             help="Katalog oder Plan mit parts-Feld")
     return parser.parse_args()
@@ -89,10 +100,39 @@ def vergleiche_dateien(plan, args):
     return int(bool(diff))
 
 
+def halt_pruefen(plan, args):
+    bedarf(plan)
+    if any(n is not None and n < 0 for n in (args.max_fugen, args.max_engstellen)):
+        raise ValueError("Grenzwerte müssen nichtnegativ sein")
+    r = stabilitaet.analysiere(plan, bis=args.bis)
+    if args.biegung:
+        if args.bis != 2:
+            raise ValueError("Das Federmodell gilt nur für die ersten beiden Lagen")
+        from .biegung import analysiere as biegung
+        r["biegung"] = [biegung(plan, beta=b) for b in (0.01, 0.1, 1.0)]
+    if args.json:
+        schreibe(args.json, als_json(r))
+    print(f"{r['teile']} Teile · Baugruppen {r['gruppen']} · {r['kontakte']} Noppenkontakte")
+    for f in r["fugen"]:
+        z = f["lage"]
+        print(f"Lage {z}/{z+1} · {f['durchgehend']} deckungsgleiche Abschnitte · "
+              f"längste gemeinsame Fuge {f['laengste']} · {f['ohne_auflage']} Zellen ohne Auflage")
+        for seite in ("unten", "oben"):
+            a = f[seite]
+            print(f"  {seite} · {a['ueberbrueckt']}/{a['gesamt']} überbrückt · {a['offen']} offen")
+    print(f"Kritische Einzelkontakte {r['bruecken']} · maximal abtrennbare Teile {r['max_abtrennbar']}")
+    for b in r.get("biegung", ()):
+        print(f"Dimensionslose Nachgiebigkeit im Modell · β={b['beta']} · x={b['x']:.5g} · y={b['y']:.5g}")
+    n = sum(f["durchgehend"] for f in r["fugen"])
+    return int((args.zusammenhaengend and r["gruppen"] != 1)
+               or (args.max_engstellen is not None and r["bruecken"] > args.max_engstellen)
+               or (args.max_fugen is not None and n > args.max_fugen))
+
+
 def main(args):
     if args.befehl in ("pruefen", "entwurf"):
         farben = lesen(Path(__file__).with_name("ldrawfarben.json"))
-    if args.befehl in ("verbund", "entwurf"):
+    if args.befehl in ("verbund", "entwurf", "sockel"):
         katalog = lesen(args.katalog) if args.katalog else {}
         if not isinstance(katalog, dict) or not isinstance(katalog.get("parts", katalog), dict):
             raise ValueError("Katalog oder Plan mit parts-Feld erforderlich")
@@ -112,6 +152,16 @@ def main(args):
         pruefe_ldraw(plan, args.ldraw.read_text(encoding="utf-8-sig"), farben)
         print(f"LDraw stimmt je Schritt, Form und Farbe überein. {mengen.total()} Teile in {len(mengen)} Sorten.")
         return 0
+    if args.befehl == "sockel":
+        from .optimierung import optimiere
+        if args.json.exists() or args.json.is_symlink():
+            raise ValueError("Bitte eine neue Ausgabedatei wählen")
+        lagen = optimiere(plan, katalog, laeufe=lesen(args.laeufe) if args.laeufe else None)
+        schreibe(args.json, json.dumps(lagen, separators=(",", ":")) + "\n")
+        print(f"Vorschlag für den Sockel · {sum(map(len, lagen))} Platten")
+        return 0
+    if args.befehl == "stabilitaet":
+        return halt_pruefen(plan, args)
     if args.befehl == "abgleich":
         return vergleiche_dateien(plan, args)
     if args.befehl == "export":

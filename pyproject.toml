@@ -4,13 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "skyline-toolset"
-version = "0.1.0"
+version = "0.2.0"
 description = "Klemmbausteinmodelle entwerfen, Stücklisten abgleichen und Fugen prüfen"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = []
+
+[project.optional-dependencies]
+mechanik = ["numpy>=1.26", "scipy>=1.12"]
 
 [project.urls]
 Repository = "https://github.com/open-brick-atlas/skyline-toolset"
@@ -23,4 +26,4 @@ skyline = "skyline.__main__:cli"
 packages = ["skyline"]
 
 [tool.setuptools.package-data]
-skyline = ["ldrawfarben.json"]
+skyline = ["ldrawfarben.json", "sockelsuche.cpp"]

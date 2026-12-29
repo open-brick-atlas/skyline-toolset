@@ -47,6 +47,44 @@ Die JSON-Ausgabe enthält alle `kandidaten`. Die nullbasierten Indizes in `auswa
 
 Für CI liefert der Abgleich bei jeder Mengenabweichung Code 1, ebenso `verbund --streng` bei mindestens einem ausgewählten Vorschlag. Erfolgreiche Läufe liefern Code 0, ungültige Daten oder fehlerhafte Aufrufe Code 2.
 
+## Sockel untersuchen
+
+Ab Version 0.2.0 lassen sich Fugenversatz, Noppenkontakte und ein vereinfachtes Biegemodell getrennt prüfen.
+
+```sh
+python3 -m skyline stabilitaet --plan ausgabe/test/plan.json --bis 2 --json ausgabe/kontakte.json
+python3 -m skyline stabilitaet --plan ausgabe/test/plan.json --zusammenhaengend --max-fugen 0 --max-engstellen 0
+```
+
+[Die Analyse](skyline/stabilitaet.py) betrachtet alle rechteckigen Platten und glatten Fliesen vom Boden bis einschließlich der gewählten Lage. Eine Fuge ist die Kante zwischen zwei benachbarten, unterschiedlichen Teilen derselben Lage. Ein Abschnitt ist einen Noppenabstand lang. Ein durchgehendes Teil der Gegenlage überbrückt die Fuge, wenn es an beiden Seiten Kontakt hat. Getrennte Teile beiderseits derselben Kante ergeben einen deckungsgleichen Abschnitt. Fehlt auf einer Seite der Kontakt, ist der Abschnitt offen. Die beiden Richtungen werden getrennt gezählt. Der Grenzwert für deckungsgleiche Abschnitte zählt jede Kante nur einmal je Lagenpaar.
+
+Jedes Teil ist ein Knoten, jeder vertikale Noppenkontakt eine Verbindung. Eine **kritische Noppe** ist die einzige Verbindung zwischen zwei Teilgruppen. Das Entfernen dieses einen Kontakts trennt die Gruppe. Zwei Noppen am selben Teilepaar schützen gegen diesen Einzelausfall. Die JSON-Datei enthält die Rasterkoordinaten, die Teilezahl der kleineren Seite und die Länge der gemeinsamen Fugen. Bei deckungsgleichen Lagen zeigt sie auch Randspitzen, die für vollständigen Fugenversatz eine 1 × 1-Platte benötigen. Diese Untergrenze gilt für das isolierte Lagenpaar. Weitere Lagen können Kontakte überbrücken.
+
+Ein verletzter Grenzwert oder eine verlangte, aber fehlende Verbindung ergibt Rückgabecode 1. Bei ungültigen Plänen oder nicht unterstützten Teilen in den untersuchten Lagen gilt Code 2. Die Tests simulieren unter anderem jeden möglichen Einzelkontaktverlust für alle 484 Paare kleiner Rechteckbelegungen.
+
+### Platten neu anordnen
+
+```sh
+python3 -m skyline sockel --plan plan.json --katalog katalog.json --json ausgabe/sockel.json
+```
+
+Die optionale [Suche](skyline/optimierung.py) benötigt g++ mit C++17. Sie kompiliert den mitgelieferten [Quelltext](skyline/sockelsuche.cpp) in einem temporären Verzeichnis. Sie erwartet zwei zusammenhängende, deckungsgleiche Lagen aus einfarbigen Standardplatten mit ganzzahligen, nichtnegativen Koordinaten. Ein vorhandener dritter Platten- oder Fliesenbelag bleibt fest. Aktuelle Grenzen sind 1.024 × 1.024 Rasterplätze, 4.000 Sockelplatten, 1.024 orientierte Formate und positive 32-Bit-Elementnummern mit Vorzeichen.
+
+Kleine Ausschnitte werden bevorzugt an Schwachstellen geöffnet und in wechselnden Richtungen neu belegt. Simuliertes Abkühlen erlaubt vorübergehend auch schlechtere Lösungen. Die Auswahl beschränkt sich auf zusammenhängende Belegungen mit höchstens der ursprünglichen Teilezahl. Die beiden Listen im Ergebnis enthalten je Platte `[Elementnummer, x, y, Breite, Tiefe]`. Der ursprüngliche Plan bleibt unverändert. Vor der Übernahme müssen die neuen Bauschritte, die LDraw-Datei und die Bestellliste im Modellprojekt gemeinsam neu erzeugt und geprüft werden.
+
+Optional nimmt `--laeufe datei.json` eine Liste von Suchläufen entgegen. Ein Beispiel für einen Lauf ist `[[1, 200000, 0.6, 1.35, 1.4, 0.4]]`. Die sechs Werte sind Startwert, Zahl der Versuche, Kosten je Platte, Kosten je kritischer Noppe, Starttemperatur und Kosten je deckungsgleichem Abschnitt zwischen zweiter und dritter Lage. Die Kosteneinheit ist ein deckungsgleicher Abschnitt im Sockel. Weitere Strafkosten gelten für größere abtrennbare Zweige, getrennte Gruppen und Budgetüberschreitungen. Die heuristische Suche kann je nach Startwert und Plattform unterschiedliche Lösungen finden. Der zuletzt geprüfte Vorschlag sollte deshalb im Modellprojekt versioniert werden.
+
+### Biegung vergleichen
+
+```sh
+python3 -m pip install ".[mechanik]"
+python3 -m skyline stabilitaet --plan plan.json --biegung --json ausgabe/biegung.json
+```
+
+Das optionale [Federmodell](skyline/biegung.py) betrachtet zwei zusammenhängende, deckungsgleiche Plattenlagen. Die Funktion `skyline.biegung.vergleiche(alt, neu)` verlangt denselben Umriss in beiden Plänen. Jede Platte ist ein starrer Körper mit einer vertikalen Verschiebung und zwei Neigungen. Jede Noppe koppelt die beiden Platten durch eine vertikale Feder und zwei Drehfedern. Ein Paar entgegengesetzter Einheitsmomente belastet die äußeren Fünftel der Fläche in x- bzw. y-Richtung. Die Referenzplatte entfernt die drei starren Bewegungen. Die Rechnung prüft das Kräfte- und Momentengleichgewicht im vollständigen System sowie die Reziprozität.
+
+Die dimensionslose Nachgiebigkeit ist die Arbeit des Lastvektors an der berechneten Verschiebung, also das Doppelte der gespeicherten Energie. Kleinere Werte bedeuten bei derselben Last weniger Verformung. Mit Noppenabstand a, vertikaler Steifigkeit k und Drehsteifigkeit kᵣ ist β = kᵣ/(k a²). Die Werte 0,01, 0,1 und 1 dienen der Sensitivitätsanalyse. Sie sind frei gewählt. Die Rechnung erfasst weder die Biegung einzelner Platten noch Spiel, Abrutschen, Ablösen, das Gewicht des Aufbaus oder die Transportbedingungen. Eine Traglast oder Bruchgrenze lässt sich daraus nicht ableiten.
+
 ## Herkunft
 
 Die Version 0.1.0 entstand aus den [Werkzeugen für Juist](https://github.com/uwarring82/juist-skyline/tree/d069e19c19f277ee49dd6ceb98892684ab22859b/werkzeuge/skyline). Die Tests dieses Repositorys arbeiten mit einem kleinen eigenen Raster. Die Modelle prüfen ihre Baupläne getrennt mit einer im jeweiligen Workflow festgelegten Werkzeugversion.

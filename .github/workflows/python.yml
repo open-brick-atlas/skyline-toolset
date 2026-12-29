@@ -14,6 +14,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - run: python -m pip install ".[mechanik]"
       - run: python -m unittest discover -s tests -v
       - name: Installation und Aufruf außerhalb des Repositorys
         run: |
@@ -24,3 +25,5 @@ jobs:
           skyline pruefen --plan modell/plan.json --ldraw modell/modell.ldr
           skyline abgleich --plan modell/plan.json modell/pick-a-brick.csv
           skyline verbund --plan modell/plan.json --streng
+          skyline stabilitaet --plan modell/plan.json --zusammenhaengend --max-fugen 0 --max-engstellen 0 --biegung
+          python -c "from importlib.resources import files; assert files('skyline').joinpath('sockelsuche.cpp').is_file()"

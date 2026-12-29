@@ -1,10 +1,10 @@
 """Aufrufe und Dateigrenzen wie im Nutzerprojekt."""
 
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 from skyline.bestand import lesen
 
@@ -14,7 +14,7 @@ DATEN = ROOT / "tests/daten"
 
 def cli(*args):
     return subprocess.run([sys.executable, "-B", "-m", "skyline", *args],
-                          cwd=ROOT, text=True, capture_output=True)
+                          check=False, cwd=ROOT, text=True, capture_output=True)
 
 
 class KommandoTest(unittest.TestCase):
@@ -42,6 +42,31 @@ class KommandoTest(unittest.TestCase):
             self.assertEqual(cli("export", *plan, "--pakete", ziel / "pakete").returncode, 0)
             self.assertEqual((ziel / "pakete/pick-a-brick.csv").read_text(), datei.read_text())
             self.assertEqual(cli("verbund", *plan, "--streng").returncode, 0)
+
+    def test_sockelpruefung(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ziel = Path(tmp) / "modell"
+            self.assertEqual(cli("entwurf", DATEN / "raster.json", "--katalog",
+                                 DATEN / "katalog.json", "--ziel", ziel).returncode, 0)
+            datei, ausgabe = ziel / "plan.json", ziel / "verbund.json"
+            befehl = ("stabilitaet", "--plan", datei, "--zusammenhaengend",
+                      "--max-fugen", "0", "--max-engstellen", "0")
+            self.assertEqual(cli(*befehl, "--json", ausgabe).returncode, 0)
+            self.assertEqual(lesen(ausgabe)["fugen"][0]["unten"]["ueberbrueckt"], 2)
+            self.assertEqual(cli(*befehl, "--json", ausgabe).returncode, 2)
+            self.assertEqual(cli(*befehl, "--bis", "1").returncode, 2)
+            self.assertEqual(cli(*befehl, "--max-fugen", "-1").returncode, 2)
+            plan = lesen(datei)
+            # Die zweite Lage wird wie die erste angeordnet.
+            for a, b in zip(plan["pages"][0]["items"], plan["pages"][1]["items"]):
+                b[1:5] = a[1:5]
+                b[6:] = a[6:]
+            import json
+            datei.write_text(json.dumps(plan))
+            self.assertEqual(cli(*befehl).returncode, 1)
+            self.assertEqual(cli("stabilitaet", "--plan", datei, "--max-fugen", "1").returncode, 1)
+            self.assertEqual(cli("stabilitaet", "--plan", datei, "--zusammenhaengend").returncode, 1)
+            self.assertEqual(cli("stabilitaet", "--plan", datei, "--max-fugen", "2").returncode, 0)
 
     def test_erweiterter_katalog(self):
         with tempfile.TemporaryDirectory() as tmp:
