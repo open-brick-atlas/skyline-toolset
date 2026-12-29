@@ -13,10 +13,11 @@ python3 -m skyline entwurf tests/daten/raster.json --katalog tests/daten/katalog
 python3 -m skyline pruefen --plan ausgabe/test/plan.json --ldraw ausgabe/test/modell.ldr
 python3 -m skyline abgleich --plan ausgabe/test/plan.json ausgabe/test/pick-a-brick.csv
 python3 -m skyline verbund --plan ausgabe/test/plan.json --json ausgabe/varianten.json
+python3 -m skyline kosten --plan ausgabe/test/plan.json --katalog tests/daten/kosten.json --streng
 python3 -m unittest discover -s tests -v
 ```
 
-Der [Testentwurf](tests/daten/raster.json) ergibt sechs Bauteile in drei Schritten. Zwei quer verlegte Platten überbrücken die Fuge im Boden. Die Befehle legen Ausgabedateien und Zielordner neu an. Zum Wiederholen einen freien Namen wählen.
+Der [Testentwurf](tests/daten/raster.json) ergibt sechs Bauteile in drei Schritten. Zwei quer verlegte Platten überbrücken die Fuge im Boden. Darüber stehen zwei weiße Steine. Die [fiktiven Prüfdaten](tests/daten/kosten.json) setzen für jedes Teil genau ein Gramm und einen Cent an. Die Befehle legen Ausgabedateien und Zielordner neu an. Zum Wiederholen einen freien Namen wählen.
 
 ## Eigener Entwurf
 
@@ -24,7 +25,7 @@ Im [Raster](tests/daten/raster.json) entspricht jedes Zeichen einer Noppe, ein P
 
 Die Belegung beginnt an der ersten freien Zelle und wählt das größte passende Rechteck. Bei gleicher Fläche entscheiden überbrückte Fugen und dann die kompaktere Form. Die Suche korrigiert frühere Entscheidungen nicht. Fehlt eine passende Restform, bricht sie ab. Das LDraw-Modell setzt die lange Kante der Standardteile entlang der lokalen X-Achse voraus.
 
-`plan.json` enthält `parts` und `pages`. Jede Seite hat einen Abschnitt `name`, eine Schrittnummer `s` ab eins und `items`. Ein Eintrag beginnt mit Elementnummer als Zeichenkette, x, y, Breite, Tiefe und Oberkante in Plattenhöhen. Die Rasterkoordinaten beginnen bei null. Der Entwurf ergänzt die lokalen Noppenpositionen und ein leeres Feld für Richtungspfeile. `pruefen` vergleicht direkte LDraw-Teilezeilen nach Schritt, Form und Farbe. Die räumliche Passung und die Zuordnung der Elementnummern zum Händler sind gesondert zu prüfen.
+`plan.json` enthält `parts` und `pages`. Jede Seite hat einen Abschnitt `name`, eine Schrittnummer `s` ab eins und `items`. Ein Eintrag beginnt mit Elementnummer als Zeichenkette, x, y, Breite, Tiefe und Oberkante in Plattenhöhen. Die Rasterkoordinaten x und y beginnen bei null. Eine Platte auf dem Tisch endet in Lage 1. Ein Stein mit Oberkante 5 belegt die Lagen 3, 4 und 5. Der Entwurf ergänzt die lokalen Noppenpositionen und ein leeres Feld für Richtungspfeile. `pruefen` vergleicht direkte LDraw-Teilezeilen nach Schritt, Form und Farbe. Die räumliche Passung und die Zuordnung der Elementnummern zum Händler sind gesondert zu prüfen.
 
 ## Einkauf prüfen
 
@@ -38,6 +39,7 @@ python3 -m skyline abgleich --plan plan.json privat/paket1.csv privat/paket2.csv
 - Der Export zählt die tatsächlichen Verbaupositionen je Elementnummer einschließlich Farbe. Für eine Einzeldatei `--pakete` weglassen und die Standardausgabe verwenden. Das Tool verwendet je Datei höchstens 200 Sorten und 999 Stück pro Sorte. Bei größeren Mengen verteilt `--pakete` die Positionen auf mehrere Dateien und prüft beim Wiedereinlesen die Summen.
 - Für den Abgleich bestätigte Mengen oder gezählte Bestände einschließlich bereits verbauter Teile als UTF-8-CSV verwenden. Die Kopfzeile lautet `elementId,quantity` oder `Elementnummer;Anzahl`. Je Element eine positive ganze Menge pro Datei, bei null die Zeile weglassen. Mehrere Dateien werden addiert. Bestellung und zugehörige Lieferung deshalb getrennt prüfen.
 - Der erste Engpass folgt aus der Bauschrittfolge. Nur positive Fehlmengen kommen in die Nachkaufliste. Für mehrere Nachkaufdateien `--pakete` anstelle von `--fehlteile` wählen. Die Verzeichnisse `privat/` und `ausgabe/` sind in Git ignoriert.
+- Ab Version 0.3.0 berechnet `python3 -m skyline kosten --plan plan.json --katalog kosten.json` [Gewicht und Preis](KOSTEN.md) mit einem eigenen Datenkatalog. Mit `--streng` führen fehlende Angaben zu Rückgabecode 1.
 
 ## Größere Teile prüfen
 
@@ -47,20 +49,28 @@ Die JSON-Ausgabe enthält alle `kandidaten`. Die nullbasierten Indizes in `auswa
 
 Für CI liefert der Abgleich bei jeder Mengenabweichung Code 1, ebenso `verbund --streng` bei mindestens einem ausgewählten Vorschlag. Erfolgreiche Läufe liefern Code 0, ungültige Daten oder fehlerhafte Aufrufe Code 2.
 
-## Sockel untersuchen
+## Sockel und Gesamtmodell untersuchen
 
-Ab Version 0.2.0 lassen sich Fugenversatz, Noppenkontakte und ein vereinfachtes Biegemodell getrennt prüfen.
+Die erste Prüfung umfasst standardmäßig die beiden Sockellagen. Die zweite bezieht auch die beiden Steine im [Testentwurf](tests/daten/raster.json) ein. Sie haben je eine einzige Verbindungsnoppe. Entsprechend steigt die Zahl kritischer Kontakte von null auf zwei.
 
 ```sh
 python3 -m skyline stabilitaet --plan ausgabe/test/plan.json --bis 2 --json ausgabe/kontakte.json
-python3 -m skyline stabilitaet --plan ausgabe/test/plan.json --zusammenhaengend --max-fugen 0 --max-engstellen 0
+python3 -m skyline stabilitaet --plan ausgabe/test/plan.json --gesamt --volle-auflage --zusammenhaengend --max-fugen 0 --max-engstellen 2 --max-abtrennbar 1
 ```
 
-[Die Analyse](skyline/stabilitaet.py) betrachtet alle rechteckigen Platten und glatten Fliesen vom Boden bis einschließlich der gewählten Lage. Eine Fuge ist die Kante zwischen zwei benachbarten, unterschiedlichen Teilen derselben Lage. Ein Abschnitt ist einen Noppenabstand lang. Ein durchgehendes Teil der Gegenlage überbrückt die Fuge, wenn es an beiden Seiten Kontakt hat. Getrennte Teile beiderseits derselben Kante ergeben einen deckungsgleichen Abschnitt. Fehlt auf einer Seite der Kontakt, ist der Abschnitt offen. Die beiden Richtungen werden getrennt gezählt. Der Grenzwert für deckungsgleiche Abschnitte zählt jede Kante nur einmal je Lagenpaar.
+[Die Analyse](skyline/stabilitaet.py) berücksichtigt rechteckige Platten, glatte Fliesen und ab Version 0.3.0 auch rechteckige Standardsteine. `--gesamt` bzw. `stabilitaet.analysiere(plan, bis=None)` ermittelt die höchste Oberkante im gesamten Plan. Das bleibt gültig, wenn der letzte Bauabschnitt niedriger ist als ein bereits fertiges Dach. `--bis N` beschränkt die Auswertung auf die ersten N Plattenlagen. Schneidet die Grenze einen Stein, wird er ab seiner ersten belegten Lage einmal gezählt. Die Kontakte darüber bleiben außerhalb der Auswahl.
 
-Jedes Teil ist ein Knoten, jeder vertikale Noppenkontakt eine Verbindung. Eine **kritische Noppe** ist die einzige Verbindung zwischen zwei Teilgruppen. Das Entfernen dieses einen Kontakts trennt die Gruppe. Zwei Noppen am selben Teilepaar schützen gegen diesen Einzelausfall. Die JSON-Datei enthält die Rasterkoordinaten, die Teilezahl der kleineren Seite und die Länge der gemeinsamen Fugen. Bei deckungsgleichen Lagen zeigt sie auch Randspitzen, die für vollständigen Fugenversatz eine 1 × 1-Platte benötigen. Diese Untergrenze gilt für das isolierte Lagenpaar. Weitere Lagen können Kontakte überbrücken.
+An jeder Schnittstelle zählen nur tatsächliche Ober- und Unterseiten. Im Inneren eines Steins entstehen keine zusätzlichen Noppenkontakte, Fugen oder Zellen ohne Auflage. Eine Fuge ist die Kante zwischen zwei benachbarten, unterschiedlichen Teilen derselben Lage. Ein Abschnitt ist einen Noppenabstand lang. Ein durchgehendes Teil der Gegenlage überbrückt die Fuge, wenn es an beiden Seiten Kontakt hat. Getrennte Teile beiderseits derselben Kante ergeben einen deckungsgleichen Abschnitt. Fehlt auf einer Seite der Kontakt, ist der Abschnitt offen. Die beiden Richtungen werden getrennt gezählt. Der Grenzwert für deckungsgleiche Abschnitte zählt jede Kante nur einmal je Lagenpaar.
 
-Ein verletzter Grenzwert oder eine verlangte, aber fehlende Verbindung ergibt Rückgabecode 1. Bei ungültigen Plänen oder nicht unterstützten Teilen in den untersuchten Lagen gilt Code 2. Die Tests simulieren unter anderem jeden möglichen Einzelkontaktverlust für alle 484 Paare kleiner Rechteckbelegungen.
+Jedes Teil ist ein Knoten, jeder vertikale Noppenkontakt eine Verbindung. Eine **kritische Noppe** ist die einzige Verbindung zwischen zwei Teilgruppen. Das Entfernen dieses einen Kontakts trennt die Gruppe. Zwei Noppen am selben Teilepaar schützen gegen diesen Einzelausfall. Die JSON-Datei enthält die Rasterkoordinaten, die Teilezahl der kleineren Seite und die Länge der gemeinsamen Fugen. Bei deckungsgleichen Plattenlagen zeigt sie auch Randspitzen, die für vollständigen Fugenversatz eine 1 × 1-Platte benötigen. Diese Untergrenze gilt für das isolierte Lagenpaar. Weitere Lagen können Kontakte überbrücken.
+
+`--max-engstellen` begrenzt die Zahl kritischer Noppen. `--max-abtrennbar` begrenzt die größte dabei abtrennbare Teilgruppe in Stück. Die Kontakte entlang desselben Turms können ineinander verschachtelte Gruppen trennen. Ihre Größen lassen sich daher nicht zu einer Zahl gefährdeter Bauteile addieren. `--volle-auflage` verlangt an jeder Unterseite über dem Boden durchgehend greifende Noppen. Diese Prüfung betrachtet die fertige Geometrie unabhängig von der Montagefolge.
+
+Schlägt eine der gewählten Prüfungen fehl, liefert das Programm Code 1. Bei ungültigen Plänen oder nicht unterstützten Teilen in den untersuchten Lagen gilt Code 2. Die Tests simulieren unter anderem jeden möglichen Einzelkontaktverlust für 484 Paare kleiner Plattenbelegungen und für alle 244 Mischungen aus Platten und Steinen auf zwei Noppen mit sechs Lagen.
+
+### Sockel abschnittsweise aufbauen
+
+Die Funktion [`skyline.baufolge.verriegeln(unten, oben, lose)`](skyline/baufolge.py) plant für zwei deckungsgleiche Lagen die Reihenfolge der Montage. Jede Lage enthält die Platten als `[Elementnummer, x, y, Breite, Tiefe]`. `lose` begrenzt, wie viele neue Grundplatten vor einer Deckplatte auf dem Tisch ausgerichtet werden müssen. Jeder zurückgegebene Eintrag enthält zunächst die Liste dieser Grundplatten und danach die vollständig unterstützte Deckplatte. Ab der zweiten Deckplatte bleibt der bis dahin montierte Sockel nach jedem solchen Vorgang zusammenhängend. Bleibt die Suche für alle möglichen Startplatten erfolglos, meldet die Funktion einen Fehler. Die Rechnung prüft keine Greifräume und keine Klemmkräfte.
 
 ### Platten neu anordnen
 
@@ -68,7 +78,7 @@ Ein verletzter Grenzwert oder eine verlangte, aber fehlende Verbindung ergibt R�
 python3 -m skyline sockel --plan plan.json --katalog katalog.json --json ausgabe/sockel.json
 ```
 
-Die optionale [Suche](skyline/optimierung.py) benötigt g++ mit C++17. Sie kompiliert den mitgelieferten [Quelltext](skyline/sockelsuche.cpp) in einem temporären Verzeichnis. Sie erwartet zwei zusammenhängende, deckungsgleiche Lagen aus einfarbigen Standardplatten mit ganzzahligen, nichtnegativen Koordinaten. Ein vorhandener dritter Platten- oder Fliesenbelag bleibt fest. Aktuelle Grenzen sind 1.024 × 1.024 Rasterplätze, 4.000 Sockelplatten, 1.024 orientierte Formate und positive 32-Bit-Elementnummern mit Vorzeichen.
+Die optionale [Suche](skyline/optimierung.py) benötigt g++ mit C++17. Sie kompiliert den mitgelieferten [Quelltext](skyline/sockelsuche.cpp) in einem temporären Verzeichnis. Sie erwartet zwei zusammenhängende, deckungsgleiche Lagen aus einfarbigen Standardplatten mit ganzzahligen, nichtnegativen Koordinaten. Ein vorhandener Aufbau in der dritten Lage bleibt fest. Auch die Unterseiten dort beginnender Steine gehen in die Fugenbewertung ein. Aktuelle Grenzen sind 1.024 × 1.024 Rasterplätze, 4.000 Sockelplatten, 1.024 orientierte Formate und positive 32-Bit-Elementnummern mit Vorzeichen.
 
 Kleine Ausschnitte werden bevorzugt an Schwachstellen geöffnet und in wechselnden Richtungen neu belegt. Simuliertes Abkühlen erlaubt vorübergehend auch schlechtere Lösungen. Die Auswahl beschränkt sich auf zusammenhängende Belegungen mit höchstens der ursprünglichen Teilezahl. Die beiden Listen im Ergebnis enthalten je Platte `[Elementnummer, x, y, Breite, Tiefe]`. Der ursprüngliche Plan bleibt unverändert. Vor der Übernahme müssen die neuen Bauschritte, die LDraw-Datei und die Bestellliste im Modellprojekt gemeinsam neu erzeugt und geprüft werden.
 

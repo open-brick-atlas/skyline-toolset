@@ -64,6 +64,10 @@ class BiegungTest(unittest.TestCase):
             self.assertLess(p["reziprozitaet"], 1e-10)
 
     def test_ungueltige_systeme(self):
+        stein = plan([], [], [(0, 0, 2, 2)])
+        stein["parts"]["2 × 2"][0] = "Brick 2 × 2"
+        with self.assertRaisesRegex(ValueError, "Platten"):
+            analysiere(stein)
         for beta in (True, 0, -0.5, float("nan"), float("inf")):
             with self.assertRaises(ValueError):
                 analysiere(KREUZ, beta=beta)

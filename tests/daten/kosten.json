@@ -1,0 +1,13 @@
+{
+  "stand": "2026-12-29",
+  "hinweis": "Fiktive Prüfdaten für das Sechs-Teile-Beispiel. Jede Form wiegt hier 1 g und jedes Teil kostet 1 Cent.",
+  "formen": {
+    "3005": {"mg": 1000, "quelle": "Testwert"},
+    "3023": {"mg": 1000, "quelle": "Testwert"}
+  },
+  "angebote": {
+    "300501": [{"anbieter": "Test", "cent": 1, "quelle": "Testwert"}],
+    "302301": [{"anbieter": "Test", "cent": 1, "quelle": "Testwert"}],
+    "302328": [{"anbieter": "Test", "cent": 1, "quelle": "Testwert"}]
+  }
+}

@@ -43,10 +43,17 @@ def _zeilen(lagen, formen):
 
 def _schichten(plan):
     # Die Auflage des unveränderten Aufbaus kann zur Zielfunktion beitragen.
-    alle = [t for s in plan["pages"] for t in s["items"]]
-    bis = 3 if any(t[5] == 3 for t in alle) else 2
-    stabilitaet._lagen(plan, bis)
-    return [[[t[0], *map(int, t[1:5])] for t in alle if t[5] == z] for z in (1, 2, 3)]
+    stabilitaet._lagen(plan, 2, nur_platten=True)
+    lagen = [[], [], []]
+    for s in plan["pages"]:
+        for t in s["items"]:
+            z = stabilitaet._unterste(plan["parts"][t[0]][0], t[5])
+            if z in (1, 2, 3):
+                # Auch ein Stein mit Oberkante 5 liegt auf dem Sockel.
+                lagen[int(z) - 1].append([t[0], *map(int, t[1:5])])
+    if lagen[2]:
+        stabilitaet._lagen(plan, 3)
+    return lagen
 
 
 def _kontrolle(katalog, lagen, feld, limit):

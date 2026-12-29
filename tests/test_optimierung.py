@@ -6,7 +6,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from skyline.bestand import lesen
-from skyline.optimierung import optimiere
+from skyline.optimierung import _schichten, optimiere
 from skyline.stabilitaet import analysiere
 
 
@@ -22,6 +22,14 @@ def beispiel():
 
 
 class Suche(unittest.TestCase):
+    def test_steine_oberhalb_des_sockels(self):
+        a = beispiel()
+        a["pages"].append({"s": 3, "name": "C", "items": [["300501", 0, 0, 1, 1, 5]]})
+        self.assertEqual(_schichten(a)[2], [["300501", 0, 0, 1, 1]])
+        a["pages"][2]["items"][0][5] = 4
+        with self.assertRaisesRegex(ValueError, "Platten"):
+            optimiere(a)
+
     def test_schutz(self):
         for lauf in ([], [[0, 10, 1, 1, 0, 1]], [[0, -1, 1, 1, 1, 1]]):
             with self.assertRaises(ValueError):

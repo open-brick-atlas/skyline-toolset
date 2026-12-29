@@ -30,7 +30,7 @@ def _system(plan):
     except ImportError as exc:
         raise ValueError("Für die Biegungsanalyse werden NumPy und SciPy benötigt") from exc
 
-    lagen, glatt, n = _lagen(plan, 2)
+    lagen, glatt, n = _lagen(plan, 2, nur_platten=True)
     a, b = lagen[1], lagen[2]
     if glatt or a.keys() != b.keys():
         raise ValueError("Zwei deckungsgleiche Lagen aus Platten erforderlich")
