@@ -1,0 +1,8 @@
+{
+  "farben": {"A": "Green", "B": "White"},
+  "lagen": [
+    {"name": "Boden", "art": "Plate", "zeilen": ["AA", "AA"]},
+    {"name": "Querplatten", "art": "Plate", "zeilen": ["BB", "BB"]},
+    {"name": "Aufbau", "art": "Brick", "zeilen": ["B.", ".B"]}
+  ]
+}
