@@ -1,0 +1,54 @@
+# Skyline Toolset
+
+[Open Brick Atlas](https://github.com/open-brick-atlas) · [Juist](https://github.com/uwarring82/juist-skyline) · [Ibiza](https://github.com/open-brick-atlas/ibiza-skyline)
+
+Mit dem Toolset lassen sich Klemmbausteinmodelle aus Farbrastern entwerfen, Bestelllisten gegen den Bauplan prüfen und größere zusammenhängende Platten oder Steine finden. Modell, Teilekatalog und Bestand bleiben im jeweiligen Projekt.
+
+## Erster Durchlauf
+
+Python ab 3.12 genügt. Die Befehle funktionieren direkt aus diesem Verzeichnis. Für den Aufruf aus anderen Projekten kann man das Paket in einer virtuellen Umgebung mit `python3 -m pip install -e .` installieren. Der Befehl `skyline` entspricht dann `python3 -m skyline`.
+
+```sh
+python3 -m skyline entwurf tests/daten/raster.json --katalog tests/daten/katalog.json --ziel ausgabe/test
+python3 -m skyline pruefen --plan ausgabe/test/plan.json --ldraw ausgabe/test/modell.ldr
+python3 -m skyline abgleich --plan ausgabe/test/plan.json ausgabe/test/pick-a-brick.csv
+python3 -m skyline verbund --plan ausgabe/test/plan.json --json ausgabe/varianten.json
+python3 -m unittest discover -s tests -v
+```
+
+Der [Testentwurf](tests/daten/raster.json) ergibt sechs Bauteile in drei Schritten. Zwei quer verlegte Platten überbrücken die Fuge im Boden. Die Befehle legen Ausgabedateien und Zielordner neu an. Zum Wiederholen einen freien Namen wählen.
+
+## Eigener Entwurf
+
+Im [Raster](tests/daten/raster.json) entspricht jedes Zeichen einer Noppe, ein Punkt einer freien Stelle. Die Lagen folgen von unten nach oben. Jede Lage besteht aus Platten (`Plate`) oder Steinen (`Brick`) und benötigt oberhalb der ersten Lage volle Auflage. Der [Katalog](tests/daten/katalog.json) ordnet jeder Elementnummer eine Liste aus Bezeichnung, Farbe, Hex-Farbwert und LDraw-Formnummer zu. Die Farben müssen in der [Farbzuordnung](skyline/ldrawfarben.json) stehen. Als Katalog eignet sich auch ein vorhandener Bauplan mit `parts`.
+
+Die Belegung beginnt an der ersten freien Zelle und wählt das größte passende Rechteck. Bei gleicher Fläche entscheiden überbrückte Fugen und dann die kompaktere Form. Die Suche korrigiert frühere Entscheidungen nicht. Fehlt eine passende Restform, bricht sie ab. Das LDraw-Modell setzt die lange Kante der Standardteile entlang der lokalen X-Achse voraus.
+
+`plan.json` enthält `parts` und `pages`. Jede Seite hat einen Abschnitt `name`, eine Schrittnummer `s` ab eins und `items`. Ein Eintrag beginnt mit Elementnummer als Zeichenkette, x, y, Breite, Tiefe und Oberkante in Plattenhöhen. Die Rasterkoordinaten beginnen bei null. Der Entwurf ergänzt die lokalen Noppenpositionen und ein leeres Feld für Richtungspfeile. `pruefen` vergleicht direkte LDraw-Teilezeilen nach Schritt, Form und Farbe. Die räumliche Passung und die Zuordnung der Elementnummern zum Händler sind gesondert zu prüfen.
+
+## Einkauf prüfen
+
+Für eigene Webseiten steht der [Bestandsabgleich als lokales JavaScript-Modul](web/README.md) bereit.
+
+```sh
+python3 -m skyline export --plan plan.json --pakete ausgabe/einkauf
+python3 -m skyline abgleich --plan plan.json privat/paket1.csv privat/paket2.csv --fehlteile privat/nachkauf.csv
+```
+
+- Der Export zählt die tatsächlichen Verbaupositionen je Elementnummer einschließlich Farbe. Für eine Einzeldatei `--pakete` weglassen und die Standardausgabe verwenden. Das Tool verwendet je Datei höchstens 200 Sorten und 999 Stück pro Sorte. Bei größeren Mengen verteilt `--pakete` die Positionen auf mehrere Dateien und prüft beim Wiedereinlesen die Summen.
+- Für den Abgleich bestätigte Mengen oder gezählte Bestände einschließlich bereits verbauter Teile als UTF-8-CSV verwenden. Die Kopfzeile lautet `elementId,quantity` oder `Elementnummer;Anzahl`. Je Element eine positive ganze Menge pro Datei, bei null die Zeile weglassen. Mehrere Dateien werden addiert. Bestellung und zugehörige Lieferung deshalb getrennt prüfen.
+- Der erste Engpass folgt aus der Bauschrittfolge. Nur positive Fehlmengen kommen in die Nachkaufliste. Für mehrere Nachkaufdateien `--pakete` anstelle von `--fehlteile` wählen. Die Verzeichnisse `privat/` und `ausgabe/` sind in Git ignoriert.
+
+## Größere Teile prüfen
+
+`verbund` sucht gleichfarbige Standardteile derselben Art, Höhe und desselben Abschnitts, die gemeinsam ein vollständiges Rechteck bilden. Ersatzteile stammen aus dem Plan und optional aus `--katalog`. Mit `--ohne ELEMENTNUMMER` lässt sich ein Ersatz sperren. Sonderformen, Dachgruppen und versetzte Teile ohne passendes Raster bleiben ausgenommen.
+
+Die JSON-Ausgabe enthält alle `kandidaten`. Die nullbasierten Indizes in `auswahl` bezeichnen Vorschläge innerhalb desselben Schritts ohne doppelte Verwendung von Ausgangsteilen. Vorrang haben Fugen, die sich direkt oben oder unten fortsetzen, danach die Zahl der ersetzten Teile, die gesamte Fugenlänge und die Fläche. `auflage` zählt Noppen auf Standardteilen, die vor dem frühesten betroffenen Schritt verbaut sind. Die Auswahl ist eine Heuristik. Montagefolge, Verbindung aller Baugruppen und Festigkeit am Modell prüfen.
+
+Für CI liefert der Abgleich bei jeder Mengenabweichung Code 1, ebenso `verbund --streng` bei mindestens einem ausgewählten Vorschlag. Erfolgreiche Läufe liefern Code 0, ungültige Daten oder fehlerhafte Aufrufe Code 2.
+
+## Herkunft
+
+Die Version 0.1.0 entstand aus den [Werkzeugen für Juist](https://github.com/uwarring82/juist-skyline/tree/d069e19c19f277ee49dd6ceb98892684ab22859b/werkzeuge/skyline). Die Tests dieses Repositorys arbeiten mit einem kleinen eigenen Raster. Die Modelle prüfen ihre Baupläne getrennt mit einer im jeweiligen Workflow festgelegten Werkzeugversion.
+
+[MIT-Lizenz](LICENSE) · © 2026 uwarring82
