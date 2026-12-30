@@ -3,9 +3,10 @@
 from pathlib import Path
 import unittest
 
-from skyline.bestand import lesen
+from skyline.bestand import abgleich, bedarf, bestell_csv, importiere, lesen, summen
 from skyline.entwurf import entwerfe, ldraw
 from skyline.pruefung import pruefe_ldraw
+from skyline.stabilitaet import analysiere
 
 DATEN = Path(__file__).parent / "daten"
 KATALOG = lesen(DATEN / "katalog.json")
@@ -46,6 +47,29 @@ class EntwurfTest(unittest.TestCase):
                 pruefe_ldraw(plan, falsch, FARBEN)
         with self.assertRaisesRegex(ValueError, "LDraw-Farbe"):
             ldraw(plan, {})
+
+    def test_gedrehter_stein_vom_katalog_bis_zur_lieferung(self):
+        katalog = dict(KATALOG)
+        katalog["300401"] = ["Brick 1 × 2", "White", "#f4f4f4", "3004"]
+        raster = {"farben": {"W": "White"}, "lagen": [
+            {"art": art, "name": art, "zeilen": ["W", "W"]}
+            for art in ("Plate", "Brick", "Plate")
+        ]}
+        plan = entwerfe(raster, katalog)
+        r = analysiere(plan, bis=None)
+        self.assertEqual((r["bis"], r["teile"], r["kontakte"], r["bruecken"]), (5, 3, 4, 0))
+        modell = ldraw(plan, FARBEN)
+        self.assertIn("1 15 -10 -32 -40 0 0 -1 0 1 0 1 0 0 3004.dat", modell.splitlines())
+        pruefe_ldraw(plan, modell, FARBEN)
+        with self.assertRaises(ValueError):
+            pruefe_ldraw(plan, modell.replace("3004.dat", "3023.dat"), FARBEN)
+        mengen = importiere(bestell_csv(summen(bedarf(plan))))
+        self.assertEqual(mengen, {"302301": 2, "300401": 1})
+        del mengen["300401"]
+        (fehlteil,) = abgleich(plan, mengen)
+        self.assertEqual((fehlteil["element"], fehlteil["fehlt_ab"]), ("300401", 2))
+        with self.assertRaisesRegex(ValueError, "passendes Teil"):
+            entwerfe(raster, {"302301": KATALOG["302301"]})
 
     def test_kein_teilmodell_bei_fehlern(self):
         def raster(*lagen):

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "skyline-toolset"
-version = "0.2.0"
+version = "0.3.0"
 description = "Klemmbausteinmodelle entwerfen, Stücklisten abgleichen und Fugen prüfen"
 readme = "README.md"
 license = "MIT"

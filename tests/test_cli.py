@@ -1,5 +1,6 @@
 """Aufrufe und Dateigrenzen wie im Nutzerprojekt."""
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -61,12 +62,35 @@ class KommandoTest(unittest.TestCase):
             for a, b in zip(plan["pages"][0]["items"], plan["pages"][1]["items"]):
                 b[1:5] = a[1:5]
                 b[6:] = a[6:]
-            import json
             datei.write_text(json.dumps(plan))
             self.assertEqual(cli(*befehl).returncode, 1)
             self.assertEqual(cli("stabilitaet", "--plan", datei, "--max-fugen", "1").returncode, 1)
             self.assertEqual(cli("stabilitaet", "--plan", datei, "--zusammenhaengend").returncode, 1)
             self.assertEqual(cli("stabilitaet", "--plan", datei, "--max-fugen", "2").returncode, 0)
+
+    def test_gesamtplan_mit_steinen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ziel = Path(tmp) / "modell"
+            self.assertEqual(cli("entwurf", DATEN / "raster.json", "--katalog",
+                                 DATEN / "katalog.json", "--ziel", ziel).returncode, 0)
+            datei, bericht = ziel / "plan.json", ziel / "gesamt.json"
+            cmd = ("stabilitaet", "--plan", datei, "--gesamt")
+            r = cli(*cmd, "--zusammenhaengend", "--volle-auflage", "--max-engstellen", "2",
+                    "--max-abtrennbar", "1", "--json", bericht)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(lesen(bericht)["bis"], 5)
+            self.assertEqual(lesen(bericht)["teile"], 6)
+            for flag, limit in [("--max-engstellen", "1"), ("--max-abtrennbar", "0")]:
+                self.assertEqual(cli(*cmd, flag, limit).returncode, 1)
+                self.assertEqual(cli(*cmd, flag, "-1").returncode, 2)
+            self.assertEqual(cli(*cmd, "--bis", "2").returncode, 2)
+            self.assertEqual(cli(*cmd, "--biegung").returncode, 2)
+            p = lesen(datei)
+            p["pages"][-1]["items"][0][1] += 3
+            datei.write_text(json.dumps(p), encoding="utf-8")
+            self.assertEqual(cli(*cmd).returncode, 0)
+            self.assertEqual(cli(*cmd, "--volle-auflage").returncode, 1)
+            self.assertEqual(cli(*cmd, "--zusammenhaengend").returncode, 1)
 
     def test_erweiterter_katalog(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -19,6 +19,8 @@ from .verbund import analysiere
 def argumente():
     parser = argparse.ArgumentParser(description="Skyline-Modelle prüfen und entwerfen")
     befehle = parser.add_subparsers(dest="befehl", required=True)
+    mass = befehle.add_parser("massstab", help="Gleichen Maßstab in Grundriss und Höhe verlangen")
+    mass.add_argument("--plan", type=Path, required=True)
     pruefen = befehle.add_parser("pruefen", help="Teile je Schritt, Form und Farbe mit LDraw vergleichen")
     pruefen.add_argument("--ldraw", type=Path, required=True, help="Direktes LDraw-Modell (.ldr)")
     vergleichen = befehle.add_parser("abgleich", help="Bestellung oder Bestand mit dem Bauplan vergleichen")
@@ -28,6 +30,10 @@ def argumente():
     ziel.add_argument("--fehlteile", type=Path, help="nur Fehlmengen als Bestell-CSV ausgeben")
     export = befehle.add_parser("export", help="vollständige Bestell-CSV auf stdout ausgeben")
     export.add_argument("--pakete", type=Path, help="Bestelllisten in neuen Ordner aufteilen")
+    kosten = befehle.add_parser("kosten", help="Gewicht und Kosten aus dem Teilebedarf berechnen")
+    kosten.add_argument("--katalog", type=Path, required=True, help="Gewichts- und Preisdaten als JSON")
+    kosten.add_argument("--json", type=Path, help="Ergebnis als JSON speichern")
+    kosten.add_argument("--streng", action="store_true", help="bei fehlenden Daten fehlschlagen")
     verbund = befehle.add_parser("verbund", help="Fugen und mögliche Zusammenlegungen prüfen")
     verbund.add_argument("--json", type=Path, help="alle Varianten mit Koordinaten speichern")
     verbund.add_argument("--ohne", action="append", default=[], help="Element als Ersatz ausschließen (wiederholbar)")
@@ -35,17 +41,21 @@ def argumente():
     suche = befehle.add_parser("sockel", help="Anordnung der ersten beiden Plattenlagen optimieren")
     suche.add_argument("--laeufe", type=Path, help="optionale Suchparameter als JSON")
     suche.add_argument("--json", type=Path, required=True, help="Vorschlag für die beiden Lagen")
-    halt = befehle.add_parser("stabilitaet", help="Plattenlagen auf Fugen und kritische Kontakte prüfen")
-    halt.add_argument("--bis", type=int, default=2, help="bis einschließlich dieser Plattenlage")
+    halt = befehle.add_parser("stabilitaet", help="Fugen und kritische Noppenkontakte prüfen")
+    umfang = halt.add_mutually_exclusive_group()
+    umfang.add_argument("--bis", type=int, help="bis einschließlich dieser Plattenlage (Standard 2)")
+    umfang.add_argument("--gesamt", action="store_true", help="alle Teile bis zur höchsten Oberkante prüfen")
     halt.add_argument("--json", type=Path, help="Befund inklusive Koordinaten speichern")
     halt.add_argument("--zusammenhaengend", action="store_true", help="eine einzige Baugruppe verlangen")
+    halt.add_argument("--volle-auflage", action="store_true", help="unter jeder Zelle über dem Boden Kontakt verlangen")
     halt.add_argument("--max-fugen", type=int, help="erlaubte Summe deckungsgleicher Fugenabschnitte")
     halt.add_argument("--max-engstellen", type=int, help="erlaubte Zahl kritischer Einzelkontakte")
+    halt.add_argument("--max-abtrennbar", type=int, help="größte erlaubte Teilgruppe bei Ausfall eines Einzelkontakts")
     halt.add_argument("--biegung", action="store_true", help="Sockelnachgiebigkeit im optionalen Federmodell berechnen")
     entwurf = befehle.add_parser("entwurf", help="Farbraster in Plan, LDraw und Bestellliste umsetzen")
     entwurf.add_argument("raster", type=Path)
     entwurf.add_argument("--ziel", type=Path, default=Path("ausgabe/entwurf"))
-    for befehl in (pruefen, vergleichen, export, verbund, halt, suche):
+    for befehl in (pruefen, vergleichen, export, verbund, halt, suche, kosten):
         befehl.add_argument("--plan", type=Path, required=True)
     for befehl in (verbund, entwurf, suche):
         befehl.add_argument("--katalog", type=Path, required=befehl is entwurf,
@@ -102,11 +112,12 @@ def vergleiche_dateien(plan, args):
 
 def halt_pruefen(plan, args):
     bedarf(plan)
-    if any(n is not None and n < 0 for n in (args.max_fugen, args.max_engstellen)):
+    if any(n is not None and n < 0 for n in (args.max_fugen, args.max_engstellen, args.max_abtrennbar)):
         raise ValueError("Grenzwerte müssen nichtnegativ sein")
-    r = stabilitaet.analysiere(plan, bis=args.bis)
+    bis = args.bis if args.bis is not None else 2
+    r = stabilitaet.analysiere(plan, bis=None if args.gesamt else bis)
     if args.biegung:
-        if args.bis != 2:
+        if r["bis"] != 2:
             raise ValueError("Das Federmodell gilt nur für die ersten beiden Lagen")
         from .biegung import analysiere as biegung
         r["biegung"] = [biegung(plan, beta=b) for b in (0.01, 0.1, 1.0)]
@@ -125,7 +136,9 @@ def halt_pruefen(plan, args):
         print(f"Dimensionslose Nachgiebigkeit im Modell · β={b['beta']} · x={b['x']:.5g} · y={b['y']:.5g}")
     n = sum(f["durchgehend"] for f in r["fugen"])
     return int((args.zusammenhaengend and r["gruppen"] != 1)
+               or (args.volle_auflage and any(f["ohne_auflage"] for f in r["fugen"]))
                or (args.max_engstellen is not None and r["bruecken"] > args.max_engstellen)
+               or (args.max_abtrennbar is not None and r["max_abtrennbar"] > args.max_abtrennbar)
                or (args.max_fugen is not None and n > args.max_fugen))
 
 
@@ -147,6 +160,18 @@ def main(args):
         print(f"{args.ziel} · {len(plan['pages'])} Schritte, {sum(mengen.values())} Teile in {len(mengen)} Sorten.")
         return 0
     plan = lesen(args.plan)
+    if args.befehl == "massstab":
+        from .massstab import pruefe
+        m = pruefe(plan)
+        print(f"1× · 1 ∶ {m['nenner']:g} auf allen Achsen · {m['meter_pro_platte']:g} m je Platte")
+        return 0
+    if args.befehl == "kosten":
+        from . import kosten
+        r = kosten.analysiere(plan, lesen(args.katalog))
+        if args.json:
+            schreibe(args.json, als_json(r))
+        print(kosten.kurzbericht(r))
+        return int(args.streng and not r["vollstaendig"])
     if args.befehl == "pruefen":
         mengen = summen(bedarf(plan))
         pruefe_ldraw(plan, args.ldraw.read_text(encoding="utf-8-sig"), farben)

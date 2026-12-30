@@ -14,6 +14,8 @@ def plan(*lagen):
         "a": ["Plate 1 × 1", "Blue", "#000", "3024"],
         "b": ["Plate 1 × 2", "Blue", "#000", "3023"],
         "c": ["Tile 1 × 2 with Groove", "White", "#fff", "3069b"],
+        "k": ["Brick 1 × 1", "Blue", "#000", "3005"],
+        "l": ["Brick 1 x 2", "Blue", "#000", "3004"],
     }
     seiten = [
         {"s": z, "name": str(z), "items": [[*p, z] for p in lage]}
@@ -30,6 +32,10 @@ def zwei(x, y=0):
     return ["b", x, y, 2, 1]
 
 
+def stein(x, b=1):
+    return ["k" if b == 1 else "l", x, 0, b, 1]
+
+
 def belegungen(frei):
     """Alle Zerlegungen einer Fläche mit 1 × 1 und 1 × 2."""
     if not frei:
@@ -42,7 +48,7 @@ def belegungen(frei):
                 yield {**rest, **dict.fromkeys(teil, len(set(rest.values())))}
 
 
-def ausfall(unten, oben):
+def ausfall(kanten):
     """Für jede Noppe beide Seiten ohne diesen Kontakt per Flutfüllung suchen."""
 
     def gruppe(start, nachbarn):
@@ -54,7 +60,6 @@ def ausfall(unten, oben):
             offen.update(nachbarn[v] - besucht)
         return besucht
 
-    kanten = {p: ((0, unten[p]), (1, oben[p])) for p in unten}
     for p, (a, b) in kanten.items():
         nachbarn = {k: set() for paar in kanten.values() for k in paar}
         for q, (i, j) in kanten.items():
@@ -78,9 +83,67 @@ class StabilitaetTest(unittest.TestCase):
         self.assertEqual(f["oben"], f["unten"])
         self.assertEqual(f["unten"], {"gesamt": 2, "ueberbrueckt": 2, "offen": 0})
         self.assertEqual((f["durchgehend"], f["laengste"]), (0, 0))
-        # Bei bis=3 ragen die Steine mit Oberkante 5 in die Auswahl.
-        with self.assertRaisesRegex(ValueError, "Platten"):
-            analysiere(p, bis=3)
+        # Auch im Anschnitt zählen die beiden Steine mit Oberkante 5 nur einmal.
+        ganz = analysiere(p, bis=None)
+        self.assertEqual(ganz, analysiere(p, bis=5))
+        self.assertEqual((ganz["teile"], ganz["kontakte"], ganz["bruecken"]), (6, 6, 2))
+        for z in (3, 4):
+            mit = analysiere(p, bis=z)
+            self.assertEqual(mit, dict(ganz, bis=z, fugen=ganz["fugen"][:z-1]))
+        for f in ganz["fugen"][2:]:
+            self.assertEqual((f["unten"]["gesamt"], f["oben"]["gesamt"]), (0, 0))
+            self.assertEqual((f["ohne_auflage"], f["spitzen"]), (0, None))
+
+    def test_steine_ohne_kuenstliche_kontakte_und_fugen(self):
+        # Ein Stein überbrückt die Fuge zweier Platten. Auf dem Stein zwei
+        # weitere Steine, deren gemeinsame Kante nur an echten Endflächen zählt.
+        p = plan([eins(0), eins(1)], [], [], [stein(0, 2)], [], [], [stein(0), stein(1)])
+        r = analysiere(p, bis=None)
+        self.assertEqual((r["bis"], r["teile"], r["kontakte"], r["gruppen"]), (7, 5, 4, 1))
+        self.assertEqual((r["bruecken"], r["max_abtrennbar"]), (4, 1))
+        self.assertEqual([e["lage"] for e in r["engstellen"]], [1, 1, 4, 4])
+        self.assertEqual([f["unten"]["ueberbrueckt"] for f in r["fugen"]], [1, 0, 0, 0, 0, 0])
+        self.assertEqual([f["oben"]["ueberbrueckt"] for f in r["fugen"]], [0, 0, 0, 1, 0, 0])
+        self.assertTrue(all(f["durchgehend"] == f["ohne_auflage"] == 0 for f in r["fugen"]))
+
+    def test_stein_neben_verschiedenen_auflagen(self):
+        # Zwei durchlaufende Steine stehen neben einer geklemmten Plattensäule
+        # und neben einem weiteren Stein, der auf einer glatten Fliese beginnt.
+        p = plan([eins(2), ["c", 3, 0, 2, 1]], [eins(2)], [stein(0), stein(1), eins(2)],
+                 [stein(3, 2)])
+        r = analysiere(p, bis=None)
+        self.assertEqual(r["kontakte"], 2)
+        self.assertEqual(r["gruppen"], 5)
+        self.assertEqual([f["ohne_auflage"] for f in r["fugen"]], [2, 0, 0])
+        self.assertTrue(all(f["durchgehend"] == 0 for f in r["fugen"]))
+        self.assertEqual((r["fugen"][1]["unten"]["gesamt"], r["fugen"][1]["oben"]["gesamt"]), (0, 0))
+
+    def test_stein_und_platte_mit_gemeinsamer_fuge(self):
+        p = plan([eins(0), eins(1)], [], [], [stein(0), stein(1)])
+        r = analysiere(p, bis=None)
+        self.assertEqual([f["durchgehend"] for f in r["fugen"]], [1, 0, 0])
+        self.assertEqual((r["gruppen"], r["bruecken"]), (2, 2))
+        self.assertEqual(analysiere(p)["fugen"][0], r["fugen"][0])
+
+    def test_unterkante_luecke_und_ueberlappung_im_stein(self):
+        for lage in (1, 2, 3):
+            seiten = [[], [], [stein(0)]]
+            seiten[lage-1].append(eins(0))
+            with self.subTest(lage=lage), self.assertRaisesRegex(ValueError, f"Überlappung in Lage {lage}"):
+                analysiere(plan(*seiten), bis=None)
+        with self.assertRaisesRegex(ValueError, "Überlappung in Lage 2"):
+            analysiere(plan([eins(0)], [eins(0)], [], [stein(0)]))
+        with self.assertRaisesRegex(ValueError, "Noppenraster"):
+            analysiere(plan([], [stein(0)]))
+        with self.assertRaisesRegex(ValueError, "fehlt"):
+            analysiere(plan([eins(0)], [], [], [], [stein(0)]), bis=None)
+        with self.assertRaisesRegex(ValueError, "Leerer"):
+            analysiere(plan([]), bis=None)
+        p = plan([], [], [stein(0)])
+        self.assertEqual(analysiere(p, bis=None)["kontakte"], 0)
+        p["parts"]["k"][0] += " Round"
+        with self.assertRaisesRegex(ValueError, "rechteckige"):
+            analysiere(p, bis=None)
 
     def test_gleiche_elementnummern_mehrfachkontakte_und_dritte_lage(self):
         a = [zwei(0), zwei(0, 1)]
@@ -160,8 +223,49 @@ class StabilitaetTest(unittest.TestCase):
         for u, o in product(belegungen(raster), repeat=2):
             r = _sockel(u, o)
             ist = {(i["x"], i["y"]): i["teile"] for i in r["engstellen"]}
-            self.assertEqual(ist, dict(ausfall(u, o)))
+            kanten = {p: ((0, u[p]), (1, o[p])) for p in raster}
+            self.assertEqual(ist, dict(ausfall(kanten)))
             self.assertEqual(len(ist), r["bruecken"])
+
+    def test_einzelausfall_aller_mischungen_auf_zwei_noppen_sechs_lagen(self):
+        # Unabhängiger Vergleich mit den tatsächlichen Ober- und Unterseiten.
+        # Alle 244 Zerlegungen mit 1×1- und 1×2-Steinen oder -Platten.
+        def mischungen(frei):
+            if not frei:
+                yield []
+                return
+            z, x = min(frei)
+            for h, b in product((1, 3), (1, 2)):
+                raum = set(product(range(z, z+h), range(x, x+b)))
+                if raum <= frei:
+                    for rest in mischungen(frei - raum):
+                        yield [(x, b, z, z+h-1), *rest]
+
+        anzahl = 0
+        for teile in mischungen(set(product(range(1, 7), range(2)))):
+            anzahl += 1
+            lagen, oben = [[] for _ in range(6)], {}
+            for i, (x, b, start, ende) in enumerate(teile):
+                platte = eins(x) if b == 1 else zwei(x)
+                lagen[ende-1].append(platte if start == ende else stein(x, b))
+                for j in range(x, x+b):
+                    oben[ende, j] = i
+            p = plan(*lagen)
+            for z in range(2, 7):
+                r = analysiere(p, bis=z)
+                kanten = {
+                    (start-1, j): (oben[start-1, j], i)
+                    for i, (x, b, start, _) in enumerate(teile) if 1 < start <= z
+                    for j in range(x, x+b)
+                }
+                ist = {(e["lage"], e["x"]): e["teile"] for e in r["engstellen"]}
+                self.assertEqual(ist, dict(ausfall(kanten)))
+                self.assertEqual(r["kontakte"], len(kanten))
+                self.assertEqual(r["teile"], sum(start <= z for _, _, start, _ in teile))
+                self.assertEqual(r["bruecken"], len(ist))
+                self.assertEqual(r["max_abtrennbar"], max(ist.values(), default=0))
+                self.assertTrue(all(f["ohne_auflage"] == 0 for f in r["fugen"]))
+        self.assertEqual(anzahl, 244)
 
     def test_aufbau_auf_gerippter_bodenplatte(self):
         p = plan([zwei(0.0)], [eins(0), eins(1)])

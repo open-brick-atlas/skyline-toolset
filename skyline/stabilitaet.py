@@ -1,18 +1,23 @@
-"""Verbund rechteckiger Platten im Noppenraster. Keine Last- oder Steifigkeitsrechnung."""
+"""Noppenverbund rechteckiger Teile. Keine Last- oder Steifigkeitsrechnung."""
 
 import re
 from collections import defaultdict
 
-from .verbund import _zellen
+from .verbund import _HOEHE, _zellen
 
 
 def _ganz(wert):
     return type(wert) is int or (type(wert) is float and wert.is_integer())
 
 
-def _lagen(plan, bis):
-    """Pro Rasterfeld die Nummer des individuellen Teils, unabhängig von der Farbe."""
-    if type(bis) is not int or bis < 2:
+def _unterste(name, z):
+    """Erste belegte Plattenlage, ausgehend von der Oberkante z."""
+    return z - _HOEHE["Brick"] + 1 if name.startswith("Brick ") else z
+
+
+def _lagen(plan, bis, *, nur_platten=False):
+    """Jedes Teil hat in allen belegten Noppenzellen dieselbe Nummer."""
+    if bis is not None and (type(bis) is not int or bis < 2):
         raise ValueError("Mindestens zwei vollständige Lagen angeben")
     lagen = defaultdict(dict)
     glatt = set()
@@ -22,11 +27,13 @@ def _lagen(plan, bis):
             name, _, _, _ = plan["parts"][element]
             if not isinstance(name, str) or type(z) not in (int, float):
                 raise ValueError(f"Unbekannte Form oder Lage bei Element {element}")
-            # Ein Brick mit Oberkante bis + 1 oder bis + 2 ragt in die Auswahl.
-            if z > bis and not (name.startswith("Brick ") and z <= bis + 2):
+            start = _unterste(name, z)
+            if bis is not None and start > bis:
                 continue
-            if not all(map(_ganz, (x, y, b, t, z))) or z < 1:
+            if not all(map(_ganz, (x, y, b, t, z))) or start < 1:
                 raise ValueError(f"Element {element} außerhalb des Noppenrasters")
+            if nur_platten and not name.startswith("Plate "):
+                raise ValueError("Für den Sockel sind zwei Lagen aus Platten erforderlich")
             x, y, b, t, z = map(int, (x, y, b, t, z))
             fliese = name.startswith("Tile ")
             if fliese:
@@ -34,9 +41,9 @@ def _lagen(plan, bis):
             elif z == 1 and name.startswith("Plate "):
                 # Die Rippen der Unterseite haben am Tisch keinen Noppenkontakt.
                 name = name.removesuffix(" with Underside Ribs")
-            form = re.fullmatch(r"(?:Plate|Tile) ([1-9][0-9]*) [×x] ([1-9][0-9]*)", name)
+            form = re.fullmatch(r"(?:Plate|Tile|Brick) ([1-9][0-9]*) [×x] ([1-9][0-9]*)", name)
             if not form or seite.get("roof"):
-                raise ValueError(f"Nur rechteckige Platten und Fliesen möglich, Element {element}")
+                raise ValueError(f"Nur rechteckige Platten, Steine und Fliesen möglich, Element {element}")
             if sorted((b, t)) != sorted(map(int, form.groups())):
                 raise ValueError(f"Falsches Maß für Element {element}")
             if details:
@@ -53,12 +60,18 @@ def _lagen(plan, bis):
                     raise ValueError(f"Abweichende Noppen oder Ausrichtung bei Element {element}")
             if fliese:
                 glatt.add(anzahl)
-            feld = lagen[z]
-            for p in _zellen(x, y, b, t):
-                if p in feld:
-                    raise ValueError(f"Überlappung in Lage {z} bei {p}")
-                feld[p] = anzahl
+            ende = z if bis is None else min(z, bis)
+            for lage in range(int(start), ende + 1):
+                feld = lagen[lage]
+                for p in _zellen(x, y, b, t):
+                    if p in feld:
+                        raise ValueError(f"Überlappung in Lage {lage} bei {p}")
+                    feld[p] = anzahl
             anzahl += 1
+    if bis is None:
+        bis = max(lagen, default=0)
+        if not bis:
+            raise ValueError("Leerer Bauplan")
     if len(lagen) != bis:
         raise ValueError(f"Mindestens eine Lage von 1 bis {bis} fehlt")
     return lagen, glatt, anzahl
@@ -209,6 +222,10 @@ def _sockel(unten, oben):
 def analysiere(plan, *, bis=2):
     """Analysiere Lagen 1 bis einschließlich bis, unabhängig von der Bauschrittfolge.
 
+    bis=None wählt den Gesamtplan. Ein Stein belegt drei Plattenlagen. Bereits
+    seine erste belegte Lage zählt ihn einmal, selbst wenn bis ihn schneidet.
+    Kontakte oberhalb der Auswahl bleiben unberücksichtigt.
+
     Fugenlängen in Noppenabständen je Schnittstelle ab der unteren Lage.
     Überbrückt ist eine Fuge, wenn ein Teil der Gegenlage auf beiden Seiten
     greift. Ohne beidseitigen Kontakt gilt sie als offen. Eine glatte Fliese
@@ -224,11 +241,18 @@ def analysiere(plan, *, bis=2):
     Weitere Lagen können Ausweichverbindungen schaffen.
     """
     lagen, glatt, anzahl = _lagen(plan, bis)
+    bis = len(lagen)
     graph = [{} for _ in range(anzahl)]
     kontakte = 0
     fugen = []
     for z in range(1, bis):
         unten, oben = lagen[z], lagen[z + 1]
+        # Nur reale Ober- und Unterseiten vergleichen. Im Inneren eines
+        # Steins entstehen weder Noppenkontakte noch Fugen oder freie Zellen.
+        innen = {p for p, nr in oben.items() if unten.get(p) == nr}
+        if innen:
+            unten = {p: nr for p, nr in unten.items() if p not in innen}
+            oben = {p: nr for p, nr in oben.items() if p not in innen}
         kontakt = set()
         for p, b in oben.items():
             if p in unten and unten[p] not in glatt:
@@ -236,5 +260,8 @@ def analysiere(plan, *, bis=2):
                 kontakt.add(p)
                 _kopple(graph, a, b, z, p)
         kontakte += len(kontakt)
-        fugen.append(_fugen(z, unten, oben, kontakt))
+        f = _fugen(z, unten, oben, kontakt)
+        if innen:
+            f["spitzen"] = None
+        fugen.append(f)
     return {"bis": bis, "teile": anzahl, "kontakte": kontakte, "fugen": fugen, **_verbund(graph)}

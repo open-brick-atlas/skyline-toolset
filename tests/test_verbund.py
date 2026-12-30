@@ -82,6 +82,18 @@ class VerbundTest(unittest.TestCase):
         p["pages"][0]["items"][2:] = [["b", 0, 0, 2, 1, 1]]
         self.assertEqual(analysiere(p)["kandidaten"][0]["durchgehend"], 0)
 
+    def test_stein_unterseite_und_katalog(self):
+        p = plan(blatt(["b", 0, 0, 1, 2, 1]),
+                 blatt(eins(z=4, id_="c"), eins(y=1, z=4, id_="c"), s=2))
+        p["parts"]["c"] = teil("Brick 1 × 1")
+        # Die Katalogplatte hat denselben Grundriss, aber die falsche Höhe.
+        self.assertEqual(analysiere(p)["kandidaten"], [])
+        (k,) = analysiere(p, {"d": teil("Brick 1 x 2")})["kandidaten"]
+        self.assertEqual((k["ersatz"], k["auflage"], k["oben"]), ("d", 2, 4))
+        p["pages"].append(blatt(eins(z=3), s=3))
+        with self.assertRaisesRegex(ValueError, "Überlappende"):
+            analysiere(p)
+
     def test_verbund_vor_stueckzahl(self):
         p = plan(blatt(eins(), eins(1), eins(0, z=2), eins(1, z=2),
                        eins(4), eins(5), eins(6)))
