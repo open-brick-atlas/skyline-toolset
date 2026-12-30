@@ -4,6 +4,20 @@
 
 Mit dem Toolset lassen sich Klemmbausteinmodelle aus Farbrastern entwerfen, Bestelllisten gegen den Bauplan prüfen und größere zusammenhängende Platten oder Steine finden. Modell, Teilekatalog und Bestand bleiben im jeweiligen Projekt.
 
+## Ein Maßstab für Grundriss und Relief
+
+Für neue geografische Modelle von Open Brick Atlas gilt **Höhenfaktor 1×**. Eine Platte ist 3,2 mm hoch, der Noppenabstand beträgt 8 mm. Eine Platte bildet daher genau zwei Fünftel der Strecke einer Noppe ab. Der horizontale Maßstab kann je nach Landschaft variieren.
+
+| Gebiet | Noppe | Platte | Maßstab |
+|---|---:|---:|---:|
+| [Eivissa](https://open-brick-atlas.github.io/ibiza-skyline/) | 400 m | 160 m | 1 ∶ 50.000 |
+| [Metro Vancouver](https://open-brick-atlas.github.io/vancouver-skyline/) | 400 m | 160 m | 1 ∶ 50.000 |
+| [Juist, geografische Referenz](https://uwarring82.github.io/juist-skyline/) | 180 m | 72 m | 1 ∶ 22.500 |
+
+`python3 -m skyline massstab --plan plan.json` prüft die beiden positiven Zahlen `massstab.meter_pro_noppe` und `massstab.meter_pro_platte` und scheitert bei fehlender Angabe oder Überhöhung. Der Test eignet sich auch für andere horizontale Maßstäbe. Ältere freie Entwürfe können die übrigen Prüfungen weiterhin ohne geografische Metadaten nutzen.
+
+[skyline.massstab](skyline/massstab.py) berechnet die vertikale Stufe und rundet Höhen ab dem Wasserspiegel auf die nächste Platte. Bei halben Stufen wird aufgerundet. Flache Landzellen dürfen bündig mit Wasser liegen. Die Modellprojekte überprüfen zusätzlich die tatsächliche Lage der Teile gegenüber dem Höhenraster. Sockel und symbolisch vergrößerte Bauwerke zählen nicht zur Geländehöhe.
+
 ## Erster Durchlauf
 
 Python ab 3.12 genügt. Die Befehle funktionieren direkt aus diesem Verzeichnis. Für den Aufruf aus anderen Projekten kann man das Paket in einer virtuellen Umgebung mit `python3 -m pip install -e .` installieren. Der Befehl `skyline` entspricht dann `python3 -m skyline`.

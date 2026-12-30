@@ -19,6 +19,8 @@ from .verbund import analysiere
 def argumente():
     parser = argparse.ArgumentParser(description="Skyline-Modelle prüfen und entwerfen")
     befehle = parser.add_subparsers(dest="befehl", required=True)
+    mass = befehle.add_parser("massstab", help="Gleichen Maßstab in Grundriss und Höhe verlangen")
+    mass.add_argument("--plan", type=Path, required=True)
     pruefen = befehle.add_parser("pruefen", help="Teile je Schritt, Form und Farbe mit LDraw vergleichen")
     pruefen.add_argument("--ldraw", type=Path, required=True, help="Direktes LDraw-Modell (.ldr)")
     vergleichen = befehle.add_parser("abgleich", help="Bestellung oder Bestand mit dem Bauplan vergleichen")
@@ -158,6 +160,11 @@ def main(args):
         print(f"{args.ziel} · {len(plan['pages'])} Schritte, {sum(mengen.values())} Teile in {len(mengen)} Sorten.")
         return 0
     plan = lesen(args.plan)
+    if args.befehl == "massstab":
+        from .massstab import pruefe
+        m = pruefe(plan)
+        print(f"1× · 1 ∶ {m['nenner']:g} auf allen Achsen · {m['meter_pro_platte']:g} m je Platte")
+        return 0
     if args.befehl == "kosten":
         from . import kosten
         r = kosten.analysiere(plan, lesen(args.katalog))
